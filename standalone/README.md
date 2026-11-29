@@ -11,8 +11,11 @@ header does not compile here.
 | og-tickdriver | `../Source/OGSimulation/og-simulation/og-tickdriver/` | `og_tickdriver`; `og_tickdriver_header_check` compiles each header alone | its cases in `og_simulation_tests` |
 | og-simulation-jolt | `../Source/OGSimulationJolt/og-simulation-jolt/` | `og_simulation_jolt` | its cases in `og_simulation_tests` |
 | og-net | `../Source/OGNet/og-net/` | `og_net` | `og_net_tests`, `og_net_check_aborts` |
-| og-sim-net | `../Source/OGSimulationNet/og-sim-net/` | `og_sim_net` | one CTest entry per `[@og]` case, label `og_sim_net` |
-| og-sim-session | `../Source/OGSimulationSession/og-sim-session/` | `og_sim_session` | one CTest entry per `[@og]` case, label `og_sim_session` |
+| og-sim-net | `../Source/og-sim-session/og-sim-net/` | `og_sim_net` | one CTest entry per `[@og]` case, label `og_sim_net` |
+| og-sim-session | `../Source/og-sim-session/og-sim-session/` | `og_sim_session` | one CTest entry per `[@og]` case, label `og_sim_session` |
+
+og-sim-net and og-sim-session are folders of the og-sim-session repository, a submodule at `../Source/og-sim-session/`. This
+project adds that repository's root `CMakeLists.txt`, which adds og-sim-net first and then og-sim-session.
 
 ## Build and test
 

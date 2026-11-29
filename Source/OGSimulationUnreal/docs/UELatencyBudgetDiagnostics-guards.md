@@ -8,7 +8,7 @@ reused. The reasoning lives in `UELatencyBudgetDiagnostics-rationale.md`.
 **If this file and the source disagree, the source is authoritative and this file is stale.**
 
 **Since og-session-runtime task 37 the header has no tagged site.** Its four guards moved with their sites into og-sim-session's
-`SessionLatencyDiagnostics.h`, whose guards are `OGSimulationSession/og-sim-session/OGSimSession/docs/SessionLatencyDiagnostics-guards.md`;
+`SessionLatencyDiagnostics.h`, whose guards are `og-sim-session/og-sim-session/OGSimSession/docs/SessionLatencyDiagnostics-guards.md`;
 each is retired below with its successor. What the compiler checks moved with them: the const access to production state (the
 `static_assert` beside the engine-free class's `m_owner`) and provider presence (the `OG_CHECK` in each arm's
 `wrapInputProvider`).
