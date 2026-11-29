@@ -7,3 +7,6 @@
 [submodule "Source/OGNet/og-net"]
 	path = Source/OGNet/og-net
 	url = https://github.com/og-framework/og-net.git
+[submodule "Source/og-sim-session"]
+	path = Source/og-sim-session
+	url = https://github.com/og-framework/og-sim-session.git

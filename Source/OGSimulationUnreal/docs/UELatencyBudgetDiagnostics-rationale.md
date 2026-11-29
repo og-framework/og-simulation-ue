@@ -23,7 +23,7 @@ two-line docs pointer, code and assertion messages. Since og-session-runtime tas
 guards moved with their sites to og-sim-session (`UELatencyBudgetDiagnostics-guards.md` lists each with its successor).
 
 > **Read §15 first.** Since og-session-runtime task 37 the engine-free half of this class is og-sim-session's
-> `ogsession::SessionLatencyDiagnostics` (`OGSimulationSession/og-sim-session/OGSimSession/docs/SessionLatencyDiagnostics-rationale.md`),
+> `ogsession::SessionLatencyDiagnostics` (`og-sim-session/og-sim-session/OGSimSession/docs/SessionLatencyDiagnostics-rationale.md`),
 > and this header is its Unreal adapter. **§1–§14 are a record of the class as it stood at root `7d58a26`.** What they say of
 > the doors, the stamps, the mailbox, the threads and the window is still true of the engine-free class, except for the
 > differences §15 lists; their section numbers are kept because other documents cite them.

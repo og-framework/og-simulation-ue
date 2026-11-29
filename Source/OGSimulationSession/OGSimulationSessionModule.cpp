@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-// og-sim-session/OGSimSession/docs/OGSimSession-rationale.md
+// ../og-sim-session/og-sim-session/OGSimSession/docs/OGSimSession-rationale.md
 
 #include "Modules/ModuleManager.h"
 
