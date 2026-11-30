@@ -1745,7 +1745,8 @@ Since task 35 it spells both with og-simulation's own executors, the way §13 sp
 | `SystemsExec` | `apply_t<SystemsExecFor, typename Composition::Systems>`, where the private member alias template `SystemsExecFor<SystemTs...>` is `SimulationSystemsExecutor<Simulatables, StaticData, SystemTs...>` (since task 36; task 35 spelled it through a partially specialized member struct) | `SystemsExecutor.h` |
 
 `IntegrationExecFor` and `SystemsExecFor` are the composition's own pattern (the brawler's
-`BrawlerCompositionUImpl::IntegrationExecFor` and `BrawlerCompositionUImpl::SystemsExecFor`), with `StaticData` and
+`BrawlerComposition::IntegrationExecFor` and `BrawlerComposition::SystemsExecFor`, members of og-brawler's template since
+og-brawler-bevy task 1, which Unreal's `BrawlerCompositionUImpl` instantiates), with `StaticData` and
 `EngineTraits` taken from the traits. `SystemsExec` takes the systems from `Composition::Systems`, a list the game
 declares in its firing order, so this MPL header names no game type. F12 on `SimulationIntegrationExecutor` or
 `SimulationSystemsExecutor` opens og-simulation's template.
