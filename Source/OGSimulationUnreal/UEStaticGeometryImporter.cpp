@@ -4,8 +4,8 @@
 #include "UEStaticGeometryImporter.h"
 
 #include <algorithm>
-#include <bit>
 #include <cstddef>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -19,6 +19,7 @@
 #include "EngineUtils.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformTime.h"
+#include "OGSimulation/StaticWorldChecksum.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "PhysicsEngine/TaperedCapsuleElem.h"
@@ -29,132 +30,19 @@ DEFINE_LOG_CATEGORY(LogOGStaticImport);
 
 namespace
 {
-	constexpr uint64_t kFnvOffsetBasis = 0xcbf29ce484222325ull;
-	constexpr uint64_t kFnvPrime = 0x00000100000001b3ull;
 	constexpr uint32_t kCategoryBitCount = 32;
 
-	struct Fnv1a64
+	void hashText(staticWorldHash::Fnv1a64& hash, const FString& value)
 	{
-		uint64_t state = kFnvOffsetBasis;
-
-		void byte(uint8_t value)
-		{
-			state ^= value;
-			state *= kFnvPrime;
-		}
-
-		void u32(uint32_t value)
-		{
-			for (int shift = 0; shift < 32; shift += 8)
-			{
-				byte(static_cast<uint8_t>(value >> shift));
-			}
-		}
-
-		void u64(uint64_t value)
-		{
-			for (int shift = 0; shift < 64; shift += 8)
-			{
-				byte(static_cast<uint8_t>(value >> shift));
-			}
-		}
-
-		void f32(float value) { u32(std::bit_cast<uint32_t>(value)); }
-
-		void vec3(const glm::vec3& value)
-		{
-			f32(value.x);
-			f32(value.y);
-			f32(value.z);
-		}
-
-		void text(const FString& value)
-		{
-			const FTCHARToUTF8 utf8(*value);
-			for (int32 i = 0; i < utf8.Length(); ++i)
-			{
-				byte(static_cast<uint8_t>(utf8.Get()[i]));
-			}
-			byte(0);
-		}
-	};
-
-	static_assert(std::is_same_v<decltype(StaticBox::halfExtents), glm::vec3>
-		&& std::is_same_v<decltype(StaticSphere::radius), float>
-		&& std::is_same_v<decltype(StaticCapsule::totalHalfHeight), float>
-		&& std::is_same_v<decltype(StaticConvexHull::points), std::vector<glm::vec3>>
-		&& std::is_same_v<decltype(StaticTriangleMesh::indices), std::vector<uint32_t>>
-		&& std::is_same_v<decltype(StaticShapeDescriptor::friction), float>
-		&& std::is_same_v<decltype(StaticShapeDescriptor::localToWorld), glm::mat4>,
-		"UEStaticGeometryImporter: the checksum hashes these fields as 32-bit floats and indices; a type change must update ShapeHasher");
-
-	struct ShapeHasher
-	{
-		Fnv1a64& hash;
-
-		void operator()(const StaticBox& box) const { hash.vec3(box.halfExtents); }
-		void operator()(const StaticSphere& sphere) const { hash.f32(sphere.radius); }
-
-		void operator()(const StaticCapsule& capsule) const
-		{
-			hash.f32(capsule.radius);
-			hash.f32(capsule.totalHalfHeight);
-		}
-
-		void operator()(const StaticConvexHull& hull) const
-		{
-			hash.u64(hull.points.size());
-			for (const glm::vec3& point : hull.points)
-			{
-				hash.vec3(point);
-			}
-		}
-
-		void operator()(const StaticTriangleMesh& mesh) const
-		{
-			hash.u64(mesh.vertices.size());
-			for (const glm::vec3& vertex : mesh.vertices)
-			{
-				hash.vec3(vertex);
-			}
-			hash.u64(mesh.indices.size());
-			for (uint32_t index : mesh.indices)
-			{
-				hash.u32(index);
-			}
-		}
-	};
-
-	void hashDescriptor(Fnv1a64& hash, const StaticShapeDescriptor& descriptor)
-	{
-		hash.u64(descriptor.stableKey);
-		hash.u32(static_cast<uint32_t>(descriptor.shape.index()));
-		std::visit(ShapeHasher{hash}, descriptor.shape);
-		for (int column = 0; column < 4; ++column)
-		{
-			for (int row = 0; row < 4; ++row)
-			{
-				hash.f32(descriptor.localToWorld[column][row]);
-			}
-		}
-		hash.u32(descriptor.categories.bits);
-		hash.u32(descriptor.blockingCategories.bits);
-		hash.f32(descriptor.friction);
-		hash.f32(descriptor.restitution);
-	}
-
-	uint64_t descriptorHash(const StaticShapeDescriptor& descriptor)
-	{
-		Fnv1a64 hash;
-		hashDescriptor(hash, descriptor);
-		return hash.state;
+		const FTCHARToUTF8 utf8(*value);
+		hash.text(std::string_view(utf8.Get(), static_cast<std::size_t>(utf8.Length())));
 	}
 
 	uint64_t stableKeyFor(const FString& actorPath, const FString& componentName, uint32_t instanceIndex, uint32_t elementIndex)
 	{
-		Fnv1a64 hash;
-		hash.text(actorPath);
-		hash.text(componentName);
+		staticWorldHash::Fnv1a64 hash;
+		hashText(hash, actorPath);
+		hashText(hash, componentName);
 		hash.u32(instanceIndex);
 		hash.u32(elementIndex);
 		return hash.state;
@@ -163,29 +51,39 @@ namespace
 	template <typename>
 	inline constexpr bool kAlwaysFalse = false;
 
-	template <typename Shape>
-	constexpr const TCHAR* shapeTypeName()
+	struct ShapeType
 	{
-		if constexpr (std::is_same_v<Shape, StaticBox>) { return TEXT("box"); }
-		else if constexpr (std::is_same_v<Shape, StaticSphere>) { return TEXT("sphere"); }
-		else if constexpr (std::is_same_v<Shape, StaticCapsule>) { return TEXT("capsule"); }
-		else if constexpr (std::is_same_v<Shape, StaticConvexHull>) { return TEXT("convex"); }
-		else if constexpr (std::is_same_v<Shape, StaticTriangleMesh>) { return TEXT("trimesh"); }
+		const TCHAR* name = nullptr;
+		bool imported = false;
+	};
+
+	template <typename Shape>
+	constexpr ShapeType shapeTypeOf()
+	{
+		if constexpr (std::is_same_v<Shape, StaticBox>) { return { TEXT("box"), true }; }
+		else if constexpr (std::is_same_v<Shape, StaticSphere>) { return { TEXT("sphere"), true }; }
+		else if constexpr (std::is_same_v<Shape, StaticCapsule>) { return { TEXT("capsule"), true }; }
+		else if constexpr (std::is_same_v<Shape, StaticConvexHull>) { return { TEXT("convex"), true }; }
+		else if constexpr (std::is_same_v<Shape, StaticTriangleMesh>) { return { TEXT("trimesh"), true }; }
+		else if constexpr (std::is_same_v<Shape, StaticHeightField>) { return { TEXT("heightfield"), false }; }
 		else
 		{
 			static_assert(kAlwaysFalse<Shape>, "UEStaticGeometryImporter: a new StaticShape alternative needs a log name and an import path");
-			return nullptr;
+			return {};
 		}
 	}
 
 	template <std::size_t... Index>
-	constexpr std::array<const TCHAR*, sizeof...(Index)> makeShapeTypeNames(std::index_sequence<Index...>)
+	constexpr std::array<ShapeType, sizeof...(Index)> makeShapeTypes(std::index_sequence<Index...>)
 	{
-		return { shapeTypeName<std::variant_alternative_t<Index, StaticShape>>()... };
+		return { shapeTypeOf<std::variant_alternative_t<Index, StaticShape>>()... };
 	}
 
-	constexpr std::array<const TCHAR*, kStaticShapeTypeCount> kShapeTypeNames =
-		makeShapeTypeNames(std::make_index_sequence<kStaticShapeTypeCount>{});
+	constexpr std::array<ShapeType, kStaticShapeTypeCount> kShapeTypes =
+		makeShapeTypes(std::make_index_sequence<kStaticShapeTypeCount>{});
+
+	static_assert(!kShapeTypes[kStaticShapeIndex<StaticHeightField>].imported,
+		"UEStaticGeometryImporter: Unreal emits no StaticHeightField (landscape stays counted as unsupported), so its count is left out of the import report line");
 
 	bool isLandscapeCollision(const UPrimitiveComponent& primitive)
 	{
@@ -276,7 +174,7 @@ namespace
 			++report.shapeCountByType[descriptor.shape.index()];
 			UE_LOG(LogOGStaticImport, Verbose,
 				TEXT("[StaticImport] shape key=0x%016llx type=%s %s.%s instance=%u element=%u categories=0x%08x blocking=0x%08x at=(%.3f,%.3f,%.3f) friction=%.3f restitution=%.3f"),
-				static_cast<unsigned long long>(descriptor.stableKey), kShapeTypeNames[descriptor.shape.index()], *component.actorPath,
+				static_cast<unsigned long long>(descriptor.stableKey), kShapeTypes[descriptor.shape.index()].name, *component.actorPath,
 				*component.componentName, instanceIndex, elementIndex, descriptor.categories.bits, descriptor.blockingCategories.bits,
 				descriptor.localToWorld[3][0], descriptor.localToWorld[3][1],
 				descriptor.localToWorld[3][2], descriptor.friction, descriptor.restitution);
@@ -566,7 +464,7 @@ UEStaticImportResult UEStaticGeometryImporter::importWorld(UWorld& world) const
 	order.reserve(shapes.size());
 	for (std::size_t i = 0; i < shapes.size(); ++i)
 	{
-		order.emplace_back(descriptorHash(shapes[i]), i);
+		order.emplace_back(staticDescriptorHash(shapes[i]), i);
 	}
 	// ⛔G-03  docs/UEStaticGeometryImporter-guards.md
 	std::sort(order.begin(), order.end(), [&shapes](const auto& a, const auto& b)
@@ -601,13 +499,7 @@ UEStaticImportResult UEStaticGeometryImporter::importWorld(UWorld& world) const
 
 uint64_t UEStaticGeometryImporter::checksum(const StaticWorldDescription& description)
 {
-	Fnv1a64 hash;
-	hash.u64(description.shapes.size());
-	for (const StaticShapeDescriptor& descriptor : description.shapes)
-	{
-		hashDescriptor(hash, descriptor);
-	}
-	return hash.state;
+	return staticWorldChecksum(description);
 }
 
 void UEStaticGeometryImporter::logReport(const UEStaticImportReport& report, const TCHAR* label)
@@ -615,7 +507,10 @@ void UEStaticGeometryImporter::logReport(const UEStaticImportReport& report, con
 	FString perType;
 	for (std::size_t type = 0; type < kStaticShapeTypeCount; ++type)
 	{
-		perType += FString::Printf(TEXT(" %s=%u"), kShapeTypeNames[type], report.shapeCountByType[type]);
+		if (kShapeTypes[type].imported)
+		{
+			perType += FString::Printf(TEXT(" %s=%u"), kShapeTypes[type].name, report.shapeCountByType[type]);
+		}
 	}
 	UE_LOG(LogOGStaticImport, Log,
 		TEXT("[StaticImport] %s shapes=%u%s components=%u instances=%u checksum=0x%016llx seconds=%.4f"),
