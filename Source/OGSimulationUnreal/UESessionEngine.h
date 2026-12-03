@@ -165,6 +165,7 @@ public:
 	void present(RuntimeT& runtime, float parkSnap)
 	{
 		runtime.present(UEPresentControls::fromConsoleVariables(parkSnap), m_renderTargets);
+		m_renderTargets.finishPresent();
 	}
 
 private:

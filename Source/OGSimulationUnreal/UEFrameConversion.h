@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "OGSimulation/SimulationFrame.h"
+#include "OGSimulation/WorldAnchor.h"
 #include "glm/geometric.hpp"
 #include "glm/gtc/quaternion.hpp"
 #include "glm/mat4x4.hpp"
@@ -100,6 +101,23 @@ struct BasicUeFrame
 			toCentimetres(ue.z, kUeCentimetresPerUnit));
 	}
 
+	static glm::dvec3 positionToSimD(const FVector& v, const WorldAnchor& anchor)
+	{
+		return anchor.toSimD(vectorToSimD(v));
+	}
+
+	static glm::vec3 positionToSim(const FVector& v, const WorldAnchor& anchor)
+	{
+		return narrowed(positionToSimD(v, anchor));
+	}
+
+	static FVector positionToUe(const glm::vec3& p, const WorldAnchor& anchor)
+	{
+		const glm::dvec3 ue = toUeD<false>(anchor.toWorld(p));
+		return FVector(toCentimetres(ue.x, kUeCentimetresPerUnit), toCentimetres(ue.y, kUeCentimetresPerUnit),
+			toCentimetres(ue.z, kUeCentimetresPerUnit));
+	}
+
 	static glm::vec3 directionToSim(const FVector& n)
 	{
 		return narrowed(toSim<false>(n.X, n.Y, n.Z));
@@ -183,12 +201,16 @@ struct BasicUeFrame
 
 	static glm::mat4 transformToSim(const FTransform& transform)
 	{
-		checkf(transform.GetScale3D().GetAbs().Equals(FVector::OneVector, UE_KINDA_SMALL_NUMBER),
-			TEXT("ueFrame::transformToSim: a rigid transform crosses with unit scale; got %s. Bake the scale into the shape, ")
-			TEXT("or convert a UE-native matrix with ueNative::toGLMMat4."),
-			*transform.GetScale3D().ToString());
+		checkRigid(transform);
 		return ueFrameDetail::composeTransform(vectorToSim(transform.GetTranslation()), rotationToSim(transform.GetRotation()),
 			scaleToSim(transform.GetScale3D()));
+	}
+
+	static glm::mat4 transformToSim(const FTransform& transform, const WorldAnchor& anchor)
+	{
+		checkRigid(transform);
+		return ueFrameDetail::composeTransform(positionToSim(transform.GetTranslation(), anchor),
+			rotationToSim(transform.GetRotation()), scaleToSim(transform.GetScale3D()));
 	}
 
 	static FTransform transformToUe(const glm::mat4& transform)
@@ -226,6 +248,14 @@ private:
 		return ueFrameDetail::narrow(v.x, v.y, v.z);
 	}
 
+	static void checkRigid(const FTransform& transform)
+	{
+		checkf(transform.GetScale3D().GetAbs().Equals(FVector::OneVector, UE_KINDA_SMALL_NUMBER),
+			TEXT("ueFrame::transformToSim: a rigid transform crosses with unit scale; got %s. Bake the scale into the shape, ")
+			TEXT("or convert a UE-native matrix with ueNative::toGLMMat4."),
+			*transform.GetScale3D().ToString());
+	}
+
 	template <bool Negate>
 	static constexpr double signedValue(double value)
 	{
@@ -255,6 +285,14 @@ private:
 		return glm::dvec3(signedValue<kForwardNegative != (Axial && kReflects)>(static_cast<double>(v[kForwardIndex])),
 			signedValue<kRightNegative != (Axial && kReflects)>(static_cast<double>(v[kRightIndex])),
 			signedValue<kUpNegative != (Axial && kReflects)>(static_cast<double>(v[kUpIndex])));
+	}
+
+	template <bool Axial>
+	static constexpr glm::dvec3 toUeD(const glm::dvec3& v)
+	{
+		return glm::dvec3(signedValue<kForwardNegative != (Axial && kReflects)>(v[kForwardIndex]),
+			signedValue<kRightNegative != (Axial && kReflects)>(v[kRightIndex]),
+			signedValue<kUpNegative != (Axial && kReflects)>(v[kUpIndex]));
 	}
 
 	static constexpr glm::dvec3 toSimUnsigned(double forward, double right, double up)

@@ -4,10 +4,12 @@
 
 #include "OGSimulationUnreal.h"
 #include "OGSimulation/SimulationFrame.h"
+#include "OGSimulation/WorldAnchorRange.h"
 
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "Containers/Map.h"
 #include "UObject/WeakObjectPtrTemplates.h"
@@ -35,6 +37,7 @@ public:
 	std::optional<glm::dvec3> applyRootPose(uint32_t id, const glm::vec3& position, const std::optional<glm::quat>& rotation);
 	std::optional<glm::dvec3> readAnchor(uint32_t id) const;
 	const char* name(uint32_t id) const;
+	void finishPresent();
 
 private:
 	struct Target
@@ -46,4 +49,6 @@ private:
 	AActor* actorOf(uint32_t id) const;
 
 	TMap<uint32_t, Target> m_targets;
+	std::vector<worldAnchorRange::CountedBody> m_presented;
+	std::optional<worldAnchorRange::Crossings> m_range;
 };

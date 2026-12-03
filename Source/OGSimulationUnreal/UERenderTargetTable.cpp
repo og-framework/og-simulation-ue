@@ -7,12 +7,13 @@
 #include "Components/SceneComponent.h"
 #include "GameFramework/Actor.h"
 #include "UEFrameConversion.h"
+#include "UEWorldAnchorConfig.h"
 
 namespace
 {
 	glm::dvec3 lengthOf(const FVector& centimetres)
 	{
-		return ueFrame::vectorToSimD(centimetres);
+		return ueFrame::positionToSimD(centimetres, ueWorldAnchor::anchor());
 	}
 }
 
@@ -69,11 +70,12 @@ std::optional<glm::dvec3> UERenderTargetTable::applyRootPose(uint32_t id, const 
 	if (actor == nullptr)
 		return std::nullopt;
 
-	const FVector location = ueFrame::vectorToUe(position);
+	const FVector location = ueFrame::positionToUe(position, ueWorldAnchor::anchor());
 	const FQuat actorRotation = rotation.has_value() ? ueFrame::rotationToUe(*rotation) : actor->GetActorQuat();
 	// ⛔G-01  docs/UERenderTargetTable-guards.md
 	actor->SetActorLocationAndRotation(location, actorRotation, /*bSweep*/ false, /*OutSweepHitResult*/ nullptr,
 		ETeleportType::TeleportPhysics);
+	m_presented.push_back(worldAnchorRange::CountedBody{ id, position });
 	return lengthOf(actor->GetActorLocation());
 }
 
@@ -83,6 +85,20 @@ std::optional<glm::dvec3> UERenderTargetTable::readAnchor(uint32_t id) const
 	if (actor == nullptr || actor->GetRootComponent() == nullptr)
 		return std::nullopt;
 	return lengthOf(actor->GetRootComponent()->GetComponentTransform().GetTranslation());
+}
+
+void UERenderTargetTable::finishPresent()
+{
+	if (m_presented.empty())
+		return;
+	if (!m_range.has_value())
+		m_range.emplace(ueWorldAnchor::configured().rangeMetres);
+	for (const worldAnchorRange::RangeCrossing& crossing : m_range->frame(m_presented))
+	{
+		UE_LOG(LogOGSimHost, Warning, TEXT("[Anchor.Range] simId=%u distance=%.3f limit=%.3f frame=%llu"), crossing.simId,
+			crossing.distance, m_range->limitMetres(), static_cast<unsigned long long>(GFrameCounter));
+	}
+	m_presented.clear();
 }
 
 const char* UERenderTargetTable::name(uint32_t id) const

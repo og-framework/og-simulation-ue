@@ -14,7 +14,7 @@ header, four in the `.cpp`); this file carries the why. The five prohibitions li
 ## 1. Placement and what it depends on
 
 The header depends on Unreal's `Core` (`FVector`, `FQuat`, `FTransform`, `checkf`), glm, and og-simulation's
-`SimulationFrame.h` (the frame). It declares the four `ueFrameDetail` helpers and defines everything else inline.
+`SimulationFrame.h` (the frame) and `WorldAnchor.h` (the anchor, §3.1). It declares the four `ueFrameDetail` helpers and defines everything else inline.
 `UEFrameConversion.cpp` defines those four, in the OGSimulationUnreal module, which exports them
 (`OGSIMULATIONUNREAL_API`); it also includes `CompilerControl.h` (the `OGSIM_OPTIMIZE_OFF`/`ON` pair) and the glm header that
 declares `glm::translate` and `glm::scale`. Neither file includes anything else of the OGSimulationUnreal module, so a target that depends
@@ -54,6 +54,8 @@ each with its sign) and s the og length per Unreal centimetre (`1 / Frame::kUeCe
 | scale | \|M\| k | \|M\|ᵀ k | `scaleToSim`, `scaleToUe` |
 | scalar length | s·x | x / s | `lengthToSim`, `lengthToUe` |
 | rigid transform | [M R Mᵀ \| s M t] | the inverse | `transformToSim`, `transformToUe` |
+| **point in the world** (§3.1) | A.toSimD(s M v), narrowed once | Mᵀ A.toWorld(p) / s | `positionToSim`, `positionToSimD`, `positionToUe` |
+| rigid transform of a world placement | [M R Mᵀ \| A.toSim(s M t)] | — | `transformToSim(transform, anchor)` |
 
 \|M\| is M with its signs dropped: a permutation, because an extent, a scale or an inertia diagonal has no direction.
 
@@ -82,6 +84,46 @@ each with its sign) and s the og length per Unreal centimetre (`1 / Frame::kUeCe
 * **The signed index picks keep the sign of zero.** Every component is placed or read at its index with an exact
   negation where the axis is negative, never through a dot product, so in Unreal's own frame a `-0` stays `-0` and a
   `+0` stays `+0`, as with the copies these functions replaced.
+
+### 3.1 Points in the world and the world anchor
+
+A **point in the world** (where something is) goes through og-sim's `WorldAnchor` (`WorldAnchor-rationale.md` in
+og-simulation): into the sim it is mapped by s M, then the anchor is subtracted in double; out of the sim the anchor is
+added back first, with `toWorld`, then the map Mᵀ / s is applied. The anchor is in og axes and metres, so it sits between the
+two. Everything else in the table is unanchored, because it does not say where: a displacement, velocity, force,
+direction, length, scale, extent or rotation is the same at any anchor. So is a body-local vertex: the importer's
+`scaledPoint` converts a mesh vertex relative to its body, and the body's world transform carries the anchor.
+
+`positionToSimD` keeps the double; `positionToSim` narrows it once through `narrowed` (G-03). `positionToUe` computes
+`toWorld` in double and multiplies by the unit, as `vectorToUe` does. The anchored `transformToSim` converts the
+translation with `positionToSim` and the rotation and scale exactly as the unanchored overload does, after the same
+`checkRigid`.
+
+**At the zero anchor they are the unanchored functions bit for bit, ±0 included:** `x − 0` is `x`, and `toWorld` is spelled
+`−((−x) − A)` so that a −0 survives (`WorldAnchor-rationale.md` §3). §6's anchor cases check it on a million values each
+way. The anchor comes from `ueWorldAnchor::anchor()` (`UEWorldAnchorConfig-rationale.md`): zero unless the `[OGWorld]` ini
+sets a valid one.
+
+**The crossings** (og-brawler-bevy task 31's list, after the design review's M-10):
+
+| site | kind | verdict |
+|---|---|---|
+| `UEStaticGeometryImporter.cpp`, the shape's world transform | point in the world | anchored: `transformToSim(…, anchor)` |
+| `UEStaticGeometryImporter.cpp`, `scaledPoint` (convex and mesh vertices) | body-local point | not anchored |
+| `UEStaticGeometryImporter.cpp`, radii, half lengths, half extents | length, extent | not anchored |
+| `BrawlerRosterUImpl.cpp`, the PlayerStart placement and the capsule's teleport position | point in the world | anchored: `positionToSim` |
+| `BrawlerPlayerStartUImpl.cpp`, the spawn point's kill-plane test | point in the world | anchored: `positionToSim` (the kill plane is a sim-frame height) |
+| `UERenderTargetTable.cpp`, the root pose and the two read-backs | point in the world | anchored: `positionToUe`, `positionToSimD` |
+| `UERenderTargetTable.cpp`, the root rotation | rotation | not anchored |
+| `DAttackCircularVisualizationUImpl.cpp`, 8 points (line ×2, arc centre, triangle vertices, point, sphere, box centre, mesh vertices) | point in the world | anchored, through the file's one `positionToUe` helper |
+| `DAttackCircularVisualizationUImpl.cpp`, thickness, radius, arc direction, box extents and rotation | length, direction, extent, rotation | not anchored |
+| `DAttackCircleUImplementation.cpp`, 3 `vectorToUe` | — | no caller; not converted |
+| `UEWorldAnchorConfig.cpp`, the PlayerStarts for the range check | point in the world | unanchored `vectorToSimD` on purpose: `firstBeyond` applies the anchor |
+| `OGBrawlerInputCollectionComponent.cpp`, the aim offset and the camera forward | direction | not anchored |
+| `OGBrawlerUECharacter.cpp`, the ground's up and the aim | direction | not anchored |
+| `BrawlerJoltBindingUImpl.cpp`, `BrawlerSessionGameUImpl.cpp`, `MovementSchemeCVar.cpp` | length (capsule, gravity, speeds) | not anchored |
+| `DShapeUImplementation.cpp`, `HumanoidMeshBuilder.cpp` (`ueNative`) | Unreal-frame copy | no crossing |
+| the shared camera, the director, the HUD | Unreal world positions of the presented actors | no crossing: they read actors Unreal already placed |
 
 ## 4. Transforms carry no scale
 
@@ -141,6 +183,25 @@ centimetre per unit) and at `simFrame` (asserting that the second is `ueFrame`),
 * the winding rule: the og triangle the importer's index rule (`reversesWinding`, `UEStaticGeometryImporter.cpp`)
   builds from an Unreal triangle has the normal M·n·s² (−M·n·s² for a mirrored scale), at both.
 
+* the anchor (og-brawler-bevy task 31, `UEFrameConversion.Anchor.*`):
+  * at the zero anchor, `positionToSim` and `positionToSimD` equal `vectorToSim` and `vectorToSimD` bit for bit on every
+    combination of sixteen edge values (±0, ±max, subnormals) and on 10⁶ positions within ±10 km;
+  * at the zero anchor, `positionToUe` equals `vectorToUe` bit for bit on every combination of eight edge values (±0
+    included: the test counts the −0 components that come out) and on 10⁶ sim positions within ±10 km;
+  * at A = (30 000, 0, 30 000), a UE position within 1 km of the anchor lands within 1 km of the sim origin, and the round
+    trip UE → sim → UE returns it within one float ulp of the sim value, in centimetres, on each axis (100 000 points);
+  * the anchored `transformToSim` equals the unanchored one in its rotation columns and puts `positionToSim` in its
+    translation;
+  * at the asymmetric anchor A = (64, −12, −128), with a non-zero datum and x ≠ z, each axis against values computed by
+    hand from the axis map (og x = UE Y, og y = UE Z, og z = −UE X) and the anchor rule, not against another conversion:
+    `positionToUe` of the sim origin is (12 800, 6 400, −1 200) cm and `positionToSim` of that point is the sim origin; a
+    UE point (150, −250, 75) cm is the sim point (−66.5, 12.75, 126.5), by `positionToSim`, by `positionToSimD` and as the
+    translation of the anchored `transformToSim` under 64 rotations; the sim point (1.5, −0.25, 2) is (12 600, 6 550,
+    −1 225) cm; and the sim point −A cancels exactly, so it comes out as (+0, −0, −0) cm (`WorldAnchor-rationale.md` §3:
+    the cancellation gives −0 in the world frame, and UE X is that −0 negated). Dropping the datum or swapping the
+    anchor's x and z, in either direction, fails it (task 31's rework 1);
+  * the `[OGWorld]` ini parse and validation (`UEWorldAnchorConfig-rationale.md` §5).
+
 `static_assert`s at the top of the test pin `kReflects` for the four combinations of axis frame and unit.
 
 The test target does not link the OGSimulationUnreal module (§1), so the test defines `OGSIMULATIONUNREAL_API` empty
@@ -157,3 +218,6 @@ adapter files were routed in the same task. Task 7b of the same initiative moved
 out of the header into `UEFrameConversion.cpp` (§5). Task 9 deleted the `uglm` conversions (their header and
 `.cpp`), once tasks 7 and 8 had moved every caller to `ueFrame` or `ueNative`. Task 23, after the flips to metres
 and the Y-up frame, removed the s = 1 branches of `toUnits` and `toCentimetres` (§3).
+
+og-brawler-bevy task 31 (2026-12-03) added the anchored position functions and the anchored `transformToSim` (§3.1), and
+moved the rigidity `checkf` into `checkRigid`, shared by both `transformToSim` overloads, with the same message.

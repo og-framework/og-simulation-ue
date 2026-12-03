@@ -25,7 +25,8 @@ The header is inline only: it holds no state, and its callers are the session's 
 the pattern of the `[SimNet.Host]` proof line's `kSimNetHost` (`SessionRuntime.h` since og-session-runtime task 31). The `static_assert`
 sizes the buffer for the longest subject the session prints (`role=authority netMode=DedicatedServer`,
 og-session-runtime task 16b), an int32 value and the longest reason (`one-session-per-role-per-process`, task 16b). A longer subject is cut by
-`snprintf`, never written past the buffer.
+`snprintf`, never written past the buffer. The anchor refusals (og-brawler-bevy task 31) carry an actor name or the ini text,
+whose length the world or the ini sets: a long one is cut the same way.
 
 The refusals printed today:
 
@@ -36,6 +37,9 @@ The refusals printed today:
 | `knob=og.Sim.AuthorityLoop` | `0` | `retired` | the same, on a dedicated server (og-session-runtime task 14; any other value is accepted) | raised | exits with code 3 |
 | `role=authority netMode=ListenServer` | `-` | `dedicated-server-only` | the same, first: a listen server starts no session (task 14, design Q2) | raised | — (a listen server only) |
 | `role=client netMode=Client` or `role=authority netMode=DedicatedServer` | `pie` in a Play-In-Editor world, else `-` | `one-session-per-role-per-process` | the same, last: a second world of a role in one process, while the first has a session (`refuseSecondSessionOfRole`, task 16b; `UESimulationSession-rationale.md` §23.1) | raised | exits with code 3 only as a dedicated-server process, which never holds two server worlds; in the editor nothing exits |
+| `ini=[OGWorld]` | `Anchor=<text>;AnchorRange=<text>` | `bad-anchor-unreadable` | the same, after the second-session test (`ueWorldAnchor::refuseAtStart`, og-brawler-bevy task 31; `UEWorldAnchorConfig-rationale.md` §4): the `[OGWorld]` anchor or range is not readable | raised | exits with code 3 |
+| `ini=[OGWorld]Anchor` | `(<x>,<y>,<z>)` | `bad-anchor-not-integer-metres` or `bad-anchor-not-chunk-aligned` | the same: the anchor fails `worldAnchorRange::checkAnchor` | raised | exits with code 3 |
+| `spawn=<PlayerStart name>` | `distance=<m>,limit=<m>` | `beyond-anchor-range` | the same, last: the first `APlayerStart` beyond the anchor's range | raised | exits with code 3 |
 | `register id=<n>` | `-` | `no-session` after a knob or driver refusal; `dedicated-server-only` in a standalone or listen-server world | the first `tryRegister` or `clientBindStep` of a world without a session, once per world | raised in a standalone world only, where nothing raised one before; elsewhere not (the refusal's stays) | — (it has exited) |
 
 Two more refusals of the start rule (`UESimulationSession-rationale.md` §23) do not use this line: a standalone world logs one

@@ -15,7 +15,8 @@ prohibition lives in `UERenderTargetTable-guards.md`.
 The table is host code: it reads Unreal types and lives in the MPL-2.0 OGSimulationUnreal module. It names no game
 type and no physics backend. It models og-simulation's `TickDriverRenderSink` concept (`TickDriverConcepts.h`):
 `applyRootPose`, `readAnchor` and `name`. The presenter calls those three from `present_GameThread`, on the game
-thread; the game calls `registerTarget` and `unregisterTarget`, also on the game thread. Nothing else touches it, so
+thread; the game calls `registerTarget` and `unregisterTarget`, also on the game thread. `UESessionPresentation::present`
+calls `finishPresent` after each present (§4), also on the game thread. Nothing else touches it, so
 it holds no lock and no atomic, and it reads none of og-simulation's tick-driver thread masks.
 
 **Callers today:** the tick-driver host `TickDriverBackendUImpl` (this module's header template since og-tickdriver
@@ -68,17 +69,31 @@ the table took the plain UE_LOG and lost its constructor parameter.
 
 ## 4. The doors
 
-* **`applyRootPose(id, position, rotation)`** converts the position to Unreal's centimetres and axes
-  (`ueFrame::vectorToUe`) and the given rotation to an Unreal quaternion (`ueFrame::rotationToUe`), or, when there is
+* **`applyRootPose(id, position, rotation)`** converts the position out of the anchored sim frame to Unreal's
+  centimetres and axes (`ueFrame::positionToUe` with `ueWorldAnchor::anchor()`) and the given rotation to an Unreal quaternion (`ueFrame::rotationToUe`), or, when there is
   none, keeps the actor's own quaternion, and moves the actor with no sweep and the engine's teleport
   (`⛔G-01`). It returns the actor's location after the move, read back from the engine, in og-simulation lengths:
   where the engine actually put it, which the presenter records as the applied position. The engine does not move a
   component whose new location equals the old one within its no-move threshold, so this is not always the pose
   passed in (`TickDriverPresenter-rationale.md` §8).
-* **`readAnchor(id)`** is the root component's world translation, in og-simulation lengths. It is the position the
-  presenter's held and applied checks compare, and the `from=` of its first-apply line. For an actor it equals the
-  actor's location (the engine defines the actor's location as its root component's).
+* **`readAnchor(id)`** is the root component's world translation, in og-simulation lengths, in the anchored sim frame.
+  It is the position the presenter's held and applied checks compare, and the `from=` of its first-apply line. For an
+  actor it equals the actor's location (the engine defines the actor's location as its root component's).
+  **The name is the render read-back's, not og-sim's `WorldAnchor`** (og-brawler-bevy's design review, N-7): it is the
+  point the presenter anchors its checks on, and it predates the world anchor. The world anchor is the sim frame's
+  origin; `readAnchor` converts through it like every other position.
 * **`name(id)`** is the actor's name at registration, or an empty string. No moved line prints it.
+* **`finishPresent()`** is the world anchor's running range check (og-brawler-bevy task 31). `applyRootPose` records each
+  target's sim position as it applies it; `finishPresent` passes that frame's list to a `worldAnchorRange::Crossings`
+  (`WorldAnchorRange-rationale.md` §3), built on first use with `[OGWorld] AnchorRange` (`UEWorldAnchorConfig-rationale.md`
+  §2), and logs each new crossing as one Warning on `LogOGSimHost`:
+  `[Anchor.Range] simId=<id> distance=<m> limit=<m> frame=<GFrameCounter>`. A body that stays out logs once; it logs again
+  only after it comes back in range. A frame that applied nothing (the presenter built no render poses) is skipped, so it
+  does not reset the memory. The line reads as og-brawler-bevy task 13's, with `frame=` in place of its `tick=`: the table
+  sees presented frames, not simulation ticks. It checks the presented position, interpolated between steps, where task 13
+  checks the step's bodies.
+  At the zero anchor and the default 4 000 m range nothing logs on ThirdPersonMap, whose spawn points are within 30 m of
+  the origin.
 
 **Both reads return `std::optional<glm::dvec3>`:** the actor's double-precision location, never rounded to float.
 The engine stores positions in double. A float would round the anchor to steps of 9.5e-7 m at 10 m (2⁻²⁰ m; it
@@ -88,9 +103,11 @@ tolerance, so the MOVED count and the applied check's `exact` count would change
 ## 5. Units and axes
 
 Every pose crossing the table goes through `UEFrameConversion.h` (its rationale §3 has the rules): the position in
-by `ueFrame::vectorToUe` and the rotation by `ueFrame::rotationToUe`; the two reads out by `ueFrame::vectorToSimD`,
-which keeps the engine's double. So the table follows og-simulation's units and axes (`simFrame`) with no edit of its
-own.
+by `ueFrame::positionToUe` and the rotation by `ueFrame::rotationToUe`; the two reads out by `ueFrame::positionToSimD`,
+which keeps the engine's double. Both positions go through the world anchor (`WorldAnchor::toWorld` in, `toSimD` out); the
+rotation does not. So the table follows og-simulation's units and axes (`simFrame`) and its anchor with no edit of its
+own. At the zero anchor the two position conversions are `vectorToUe` and `vectorToSimD` bit for bit, ±0 included
+(`UEFrameConversion-rationale.md` §6).
 
 `kCentimetresPerLength` is the number of engine centimetres in one og-simulation length,
 `simFrame::kUeCentimetresPerUnit`: 100.0, because the simulation runs in metres. `lengthFromCentimetres`
@@ -113,6 +130,9 @@ moved here:
 - the apply's teleport and its rotation rule, with `TickDriverBackendUImpl-guards.md` G-04, retired there in favour of this
   file's G-01;
 - the reads of the actor's location before and after the move, and of the capsule's translation, now one root read.
+
+og-brawler-bevy task 31 (2026-12-03) routed both positions through the world anchor and added `finishPresent`, the
+running range check.
 
 What changed, and why each change keeps the behaviour:
 - the weak pointer is to an `AActor`, not to the brawler's character class: the table needs only the actor;

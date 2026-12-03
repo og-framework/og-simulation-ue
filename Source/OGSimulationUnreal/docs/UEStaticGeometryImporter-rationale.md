@@ -113,7 +113,9 @@ holds the geometry Chaos collides with, not a re-derivation of it.
 * **Units and axes.** Every value leaves through `UEFrameConversion.h` (its rationale §3): radii and
   half-lengths by `ueFrame::lengthToSim`, box half extents by `ueFrame::halfExtentsToSim`, hull and
   mesh points by `ueFrame::vectorToSim` (after the per-axis scale, which is applied in Unreal's
-  frame), and the shape's transform by `ueFrame::transformToSim` (§7). In centimetres and Unreal's
+  frame; `scaledPoint`), and the shape's transform by `ueFrame::transformToSim` with the world anchor (§7).
+  **The hull and mesh points are not anchored:** they are body-local, and the body's transform carries the anchor
+  (`UEFrameConversion-rationale.md` §3.1). Anchoring them too would move every vertex by −A inside its own body. In centimetres and Unreal's
   axes each was the float conversion the importer made before, bit for bit, and the checksum did not
   change; the flips to metres and to the Y-up frame (og-sim-metres-yup tasks 17 and 19) changed both.
 * **Tapered capsule** → `StaticCapsule`: Chaos builds a tapered capsule as a straight capsule
@@ -140,6 +142,11 @@ has already gone into the shape (§5, §6). Each shape's `localToWorld` is its e
 transform (centre and rotation) followed by that body frame, so it carries no scale, and it is
 converted by `ueFrame::transformToSim`, which `checkf`s exactly that (`UEFrameConversion-rationale.md`
 §4).
+
+**The world anchor.** `importWorld` takes `ueWorldAnchor::anchor()` once (`UEWorldAnchorConfig-rationale.md`) and every
+shape's transform goes through the anchored `transformToSim`: its translation is the world position minus the anchor,
+narrowed once; its rotation is unchanged. At the zero anchor that is the unanchored conversion bit for bit, so the
+checksum is unchanged (§10).
 
 **`stableKey`** (`UEStaticGeometryImporter.cpp` :: `stableKeyFor`) is a 64-bit FNV-1a hash, made with og-simulation's
 hasher (`staticWorldHash::Fnv1a64`, `StaticWorldChecksum.h`), of:
@@ -236,6 +243,12 @@ alike: every `[StaticImport]` line was equal, timings aside. `0xc96a2ef6fa952d5f
 the map now imports 28 components where it imported 7, and the flips to metres and to the Y-up frame changed every
 float (§5). A key fed one byte more (the conversion's terminating zero) logged `0xad63aa927284e552` instead, so the
 comparison sees the key conversion.
+
+**2026-12-03, the world anchor (og-brawler-bevy task 31, §7).** The same command, standalone and dedicated server, with no
+`[OGWorld]` value: `checksum=0x944b93fd7b147453`, `identical=yes`, as before the anchor. With `Anchor=64;0;64` the checksum
+moved (`0x120294fa180e10f5`), and a temporary probe hashing each shape alone and its rotation columns showed all 28 shapes
+(27 convex, 1 trimesh) unchanged in both, with every translation moved by −64 m in x and z. With `scaledPoint` anchored on
+purpose, the same probe saw all 28 shape hashes change at that anchor, and none at the zero anchor.
 
 ## 11. Limits and follow-ons
 

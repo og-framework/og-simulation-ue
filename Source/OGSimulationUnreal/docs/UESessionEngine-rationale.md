@@ -24,6 +24,7 @@ behaviour (the `[SimHost.Runner]` lines, the `OGSimAuthority` thread, the latch'
 - `ueSessionEngine::importStatics` is the import and the report line of the backend's world build before task 31, filling
   `SessionStart`'s static world and physics-only flags; the runtime splits them.
 - `UESessionPresentation` owns the render table and presents the runtime's frame through it with the console's present controls
-  (the backend's game-thread present before task 31).
+  (the backend's game-thread present before task 31). After each present it calls the table's `finishPresent`, the world
+  anchor's running range check (og-brawler-bevy task 31; `UERenderTargetTable-rationale.md` §4).
 - `ueSessionEngine::bindDiagnosticGates` (inline, G-03) sets og-simulation's two diagnostic predicates; `logResimProbeSession`
   prints the `[ResimProbe.Session]` line, which reads the category's verbosity.

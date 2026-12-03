@@ -2709,11 +2709,12 @@ before it builds anything. Its answers, in the order it tests them (the first re
 | DedicatedServer or Client | not og-net | today's `[SimNet.Host] refused role=<server\|client> driver=<class>: simulation traffic needs the og-net driver` Error on `LogOGNet` and its message; no session; a dedicated server exits with code 3 |
 | DedicatedServer or Client | og-net | the retired knobs (task 11's `refuseRetiredKnobs`): `og.Sim.RunInline` other than 0; on a client `[OGNetcode] SimTrafficImmediate=0`, which its og-net lanes remembered at driver start (`UESimNetLanes-rationale.md` §11; task 12); on a dedicated server `og.Sim.AuthorityLoop=0`, `[SimHost.Refused] knob=og.Sim.AuthorityLoop value=0 reason=retired` (task 14) |
 | DedicatedServer or Client | og-net | a second world of the same role in this process, while the first has a session (task 16b; `refuseSecondSessionOfRole`): `[SimHost.Refused] role=client netMode=Client value=pie reason=one-session-per-role-per-process` (`role=authority netMode=DedicatedServer` for a server; the value is `pie` in a Play-In-Editor world, `-` elsewhere) and the message; no session |
+| DedicatedServer or Client | og-net | the world anchor (og-brawler-bevy task 31; `ueWorldAnchor::refuseAtStart`, `UEWorldAnchorConfig-rationale.md` §4): an unreadable `[OGWorld]` anchor or range, an anchor that is not integer metres or not chunk-aligned, or an `APlayerStart` beyond the anchor's range: `[SimHost.Refused] ini=[OGWorld]Anchor value=(30000.000,0.000,30000.000) reason=bad-anchor-not-chunk-aligned` and the like, and the message; no session |
 | DedicatedServer | og-net | the authority session, on its runner (§19) |
 | Client | og-net | the client session |
 
-`refuseNetModeOrDriver` holds the first three rows, `refuseRetiredKnobs` the fourth and `refuseSecondSessionOfRole` the
-fifth; `refuseToStart` registers the slot (below) and asks a dedicated server to exit. The lines, the message and the exit are `UESessionRefusal-rationale.md`'s. The
+`refuseNetModeOrDriver` holds the first three rows, `refuseRetiredKnobs` the fourth, `refuseSecondSessionOfRole` the
+fifth and `ueWorldAnchor::refuseAtStart` the sixth; `refuseToStart` registers the slot (below) and asks a dedicated server to exit. The lines, the message and the exit are `UESessionRefusal-rationale.md`'s. The
 driver refusal's message says what each role keeps: a server "runs no simulation session" (it said "simulates alone" until
 task 14, when a detached session ran there), a client "simulates nothing". A standalone world is the packaged client's front
 end before it joins (no pawn: nothing registers, and the join screen is unaffected) or an editor-launched standalone process

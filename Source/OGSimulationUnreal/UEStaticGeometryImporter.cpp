@@ -25,6 +25,7 @@
 #include "PhysicsEngine/TaperedCapsuleElem.h"
 #include "PhysicsSettingsCore.h"
 #include "UEFrameConversion.h"
+#include "UEWorldAnchorConfig.h"
 
 DEFINE_LOG_CATEGORY(LogOGStaticImport);
 
@@ -141,6 +142,7 @@ namespace
 		UEStaticImportReport& report;
 		std::vector<StaticShapeDescriptor>& shapes;
 		std::vector<uint8_t>& physicsOnly;
+		const WorldAnchor& anchor;
 
 		void emit(ComponentContext& component, StaticShape shape, const FTransform& shapeToBody, const FTransform& bodyToWorld,
 			ECollisionEnabled::Type elementCollision, uint32_t instanceIndex, uint32_t elementIndex)
@@ -164,7 +166,7 @@ namespace
 
 			StaticShapeDescriptor descriptor;
 			descriptor.shape = std::move(shape);
-			descriptor.localToWorld = ueFrame::transformToSim(shapeToBody * bodyToWorld);
+			descriptor.localToWorld = ueFrame::transformToSim(shapeToBody * bodyToWorld, anchor);
 			descriptor.categories = component.categories;
 			// ⛔G-04  docs/UEStaticGeometryImporter-guards.md
 			descriptor.blockingCategories = CollisionEnabledHasPhysics(collision) ? component.blockingCategories : CollisionCategories{};
@@ -446,7 +448,8 @@ UEStaticImportResult UEStaticGeometryImporter::importWorld(UWorld& world) const
 {
 	const double startSeconds = FPlatformTime::Seconds();
 	UEStaticImportResult result;
-	WorldImport walk{m_categoryChannels, m_channelToCategory, result.report, result.description.shapes, result.physicsOnly};
+	WorldImport walk{m_categoryChannels, m_channelToCategory, result.report, result.description.shapes, result.physicsOnly,
+		ueWorldAnchor::anchor()};
 
 	for (TActorIterator<AActor> it(&world); it; ++it)
 	{
