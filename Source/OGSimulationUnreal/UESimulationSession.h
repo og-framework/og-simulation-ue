@@ -22,6 +22,7 @@
 #include "OGSimulationUnreal/UESimulationLogRoutes.h"
 #include "OGSimulationUnreal/UESimNetHost.h"
 #include "OGSimulationUnreal/UESimNetLanes.h"
+#include "OGSimulationUnreal/UEWorldAnchorConfig.h"
 #include "OGSimulationUnreal/UETickDriverHost.h"
 #include "OGNetUnreal/OGNetConnection.h"
 #include "OGNetUnreal/OGNetDriver.h"
@@ -281,7 +282,8 @@ bool UESimulationSession<TraitsT>::refuseToStart(UWorld& world, ENetMode netMode
 		: findDriverSimNetLanes(world, m_registry.isAuthority());
 	if (!ueSessionRefusal::refuseNetModeOrDriver(world, netMode, lanes != nullptr, m_noSession)
 		&& !ueSessionRefusal::refuseRetiredKnobs(netMode, lanes != nullptr && lanes->simTrafficImmediateRefused())
-		&& !ueSessionRefusal::refuseSecondSessionOfRole(world, m_registry.isAuthority(), m_registry.roleTaken(), m_noSession))
+		&& !ueSessionRefusal::refuseSecondSessionOfRole(world, m_registry.isAuthority(), m_registry.roleTaken(), m_noSession)
+		&& !ueWorldAnchor::refuseAtStart(world, m_registry.isAuthority(), m_noSession.reason))
 	{
 		m_registry.markStarted();
 		return false;

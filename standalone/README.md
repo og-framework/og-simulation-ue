@@ -13,9 +13,11 @@ header does not compile here.
 | og-net | `../Source/OGNet/og-net/` | `og_net` | `og_net_tests`, `og_net_check_aborts` |
 | og-sim-net | `../Source/og-sim-session/og-sim-net/` | `og_sim_net` | one CTest entry per `[@og]` case, label `og_sim_net` |
 | og-sim-session | `../Source/og-sim-session/og-sim-session/` | `og_sim_session` | one CTest entry per `[@og]` case, label `og_sim_session` |
+| og-sim-host | `../Source/og-sim-session/og-sim-host/` | `og_sim_host`, `og_sim_host_std`; `og_sim_host_header_check` compiles each header alone | one CTest entry per `[@og]` case, label `og_sim_host`; it also builds og-sim-session's `og_sim_session_headless_tests` |
 
-og-sim-net and og-sim-session are folders of the og-sim-session repository, a submodule at `../Source/og-sim-session/`. This
-project adds that repository's root `CMakeLists.txt`, which adds og-sim-net first and then og-sim-session.
+og-sim-net, og-sim-session and og-sim-host are folders of the og-sim-session repository, a submodule at
+`../Source/og-sim-session/`. This project adds that repository's root `CMakeLists.txt`, which adds og-sim-net, then
+og-sim-session, then og-sim-host.
 
 ## Build and test
 
@@ -39,7 +41,7 @@ ctest --test-dir Intermediate/OGStandalone/full -C Release
   `Source/OGSimulationTests/extern/og-simulation-tests`. It provides og-simulation's tests, the `[@og]` tag alias
   (`OgTagAliases.cpp`, compiled into every test executable here so `[@og]` selects the same cases as the Unreal run) and
   the tick-driver fakes og-sim-session's test kit builds on.
-- `ctest -L og_sim_net` or `ctest -L og_sim_session` runs one library's cases.
+- `ctest -L og_sim_net`, `ctest -L og_sim_session` or `ctest -L og_sim_host` runs one library's cases.
 
 ## The core alone
 
@@ -47,7 +49,7 @@ ctest --test-dir Intermediate/OGStandalone/full -C Release
 cmake -S Plugins/OGSimulation/standalone -B Intermediate/OGStandalone/core -DOGNET_CATCH2_DIR=<Catch2 directory> -DOG_STANDALONE_CORE_ONLY=ON
 ```
 
-builds og-simulation, og-tickdriver, og-simulation-jolt and og-simulation-tests only: og-net, og-sim-net and og-sim-session are not added,
+builds og-simulation, og-tickdriver, og-simulation-jolt and og-simulation-tests only: og-net and the og-sim-session repository are not added,
 so the core is shown to build and pass its tests without the layers above it.
 
 ## Flags
@@ -55,8 +57,9 @@ so the core is shown to build and pass its tests without the layers above it.
 Every target compiles as C++20 with `/Zc:preprocessor /utf-8 /bigobj` (MSVC) and defines `OG_STANDALONE_BUILD`. The
 floating-point mode comes from each library's own target: `/fp:precise` on MSVC, `-ffp-contract=off` elsewhere, as the
 `FPSemantics = Precise` of the Unreal modules. Jolt's determinism defines come only through og-simulation-jolt's own target.
-`OG_CHECK` is `assert`, so a `Release` build compiles it out, except in og-sim-session's `og_sim_session_headless_tests`,
-which defines `OG_CHECKS_LIVE` (the CMake option `OG_SIM_SESSION_LIVE_CHECKS`, ON by default; og-sim-session's `tests/README.md`).
+`OG_CHECK` is `assert`, so a `Release` build compiles it out, except in og-sim-session's `og_sim_session_headless_tests` and
+og-sim-host's `og_sim_host_tests`, which define `OG_CHECKS_LIVE` (the CMake options `OG_SIM_SESSION_LIVE_CHECKS` and
+`OG_SIM_HOST_LIVE_CHECKS`, ON by default; og-sim-session's and og-sim-host's `tests/README.md`).
 
 ## Licence
 

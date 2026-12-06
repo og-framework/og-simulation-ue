@@ -14,7 +14,7 @@ four guard tags; this file carries the why. Prohibitions live in `UEStaticGeomet
 
 The importer is host code: it reads Unreal types and lives in the MPL-2.0 OGSimulationUnreal
 module. It names no game category and no physics backend. Its output type is og-simulation core
-(`StaticGeometry.h`), which it uses read-only.
+(`StaticGeometry.h`), which it uses read-only, and it hashes with og-simulation core's `StaticWorldChecksum.h` (§7, §8).
 
 **Callers today:** the console command `og.sim.ImportStaticGeometry` in the same `.cpp` (§9), and the
 session's static import (`ueSessionEngine::importStatics`, `UESessionEngine-rationale.md`, since og-session-runtime task 31;
@@ -38,7 +38,7 @@ The walk visits every actor of the world (`TActorIterator`) and each of its prim
 | component | handling | why |
 |---|---|---|
 | not registered, or collision NoCollision | ignored, not counted | it has no body in Chaos either |
-| landscape heightfield collision | **Unsupported**, counted, Warning line | no height-field shape in M1 (follow-on 16). Detected by class name up the class chain, so the module needs no Landscape dependency |
+| landscape heightfield collision | **Unsupported**, counted, Warning line | not imported. og-sim has a `StaticHeightField` since 2026-12-01, but a landscape turns its quads' diagonals and cuts holes per quad, which that shape cannot express (`StaticGeometry-rationale.md` §2.2), so a landscape would need a triangle-mesh import; this importer emits no height field. Detected by class name up the class chain, so the module needs no Landscape dependency |
 | simulating physics | skipped, counted | a dynamic body, not a static |
 | mobility Movable | skipped, counted | it can move at runtime; a static is built once |
 | skinned mesh | **Unsupported**, counted, Warning line | collision comes from a physics asset, not one body setup |
@@ -113,7 +113,9 @@ holds the geometry Chaos collides with, not a re-derivation of it.
 * **Units and axes.** Every value leaves through `UEFrameConversion.h` (its rationale §3): radii and
   half-lengths by `ueFrame::lengthToSim`, box half extents by `ueFrame::halfExtentsToSim`, hull and
   mesh points by `ueFrame::vectorToSim` (after the per-axis scale, which is applied in Unreal's
-  frame), and the shape's transform by `ueFrame::transformToSim` (§7). In centimetres and Unreal's
+  frame; `scaledPoint`), and the shape's transform by `ueFrame::transformToSim` with the world anchor (§7).
+  **The hull and mesh points are not anchored:** they are body-local, and the body's transform carries the anchor
+  (`UEFrameConversion-rationale.md` §3.1). Anchoring them too would move every vertex by −A inside its own body. In centimetres and Unreal's
   axes each was the float conversion the importer made before, bit for bit, and the checksum did not
   change; the flips to metres and to the Y-up frame (og-sim-metres-yup tasks 17 and 19) changed both.
 * **Tapered capsule** → `StaticCapsule`: Chaos builds a tapered capsule as a straight capsule
@@ -141,11 +143,22 @@ transform (centre and rotation) followed by that body frame, so it carries no sc
 converted by `ueFrame::transformToSim`, which `checkf`s exactly that (`UEFrameConversion-rationale.md`
 §4).
 
-**`stableKey`** (`UEStaticGeometryImporter.cpp` :: `stableKeyFor`) is a 64-bit FNV-1a hash of:
+**The world anchor.** `importWorld` takes `ueWorldAnchor::anchor()` once (`UEWorldAnchorConfig-rationale.md`) and every
+shape's transform goes through the anchored `transformToSim`: its translation is the world position minus the anchor,
+narrowed once; its rotation is unchanged. At the zero anchor that is the unanchored conversion bit for bit, so the
+checksum is unchanged (§10).
+
+**`stableKey`** (`UEStaticGeometryImporter.cpp` :: `stableKeyFor`) is a 64-bit FNV-1a hash, made with og-simulation's
+hasher (`staticWorldHash::Fnv1a64`, `StaticWorldChecksum.h`), of:
 1. the actor's path name with any PIE prefix removed (G-01), as UTF-8, then a zero byte;
 2. the component's name, as UTF-8, then a zero byte;
 3. the instance index (0 except for instanced meshes), 4 bytes little-endian;
 4. the element index, 4 bytes little-endian.
+
+The UTF-8 conversion is the one engine-dependent step, and it stays here: `hashText` converts the `FString` with
+`FTCHARToUTF8` and hands its `Length()` bytes to the hasher's `text` as a `std::string_view`, which feeds each byte and
+then the zero byte. Until 2026-12-01 the hasher lived in this file and ran the same loop over the same converted bytes,
+so no key changed when it moved to og-simulation.
 
 The element index is the element's position in the engine's order: spheres, boxes, capsules,
 tapered capsules, convexes, then the triangle meshes after all simple elements (the order Chaos
@@ -160,17 +173,23 @@ time.
 
 ## 8. Sorting, duplicates and the checksum
 
-The shapes are sorted by `stableKey`, ties broken by a hash of the whole descriptor (G-03), so the
+The shapes are sorted by `stableKey`, ties broken by a hash of the whole descriptor (`staticDescriptorHash`, G-03), so the
 order is total and independent of iteration order. Equal neighbouring keys are counted in
 `duplicateKeys` and logged as an Error: they defeat the per-shape key contract even though the
 order stays deterministic.
 
-The checksum (`UEStaticGeometryImporter::checksum`) is FNV-1a 64 over the shape count and then, per
+The checksum (`UEStaticGeometryImporter::checksum`) is og-simulation's `staticWorldChecksum`
+(`StaticWorldChecksum.h`; the full encoding is in its rationale, §2). It is FNV-1a 64 over the shape count and then, per
 descriptor in sorted order: the key, the shape's alternative index, every shape field (each float by
 its bit pattern, each vector length and index), the 16 floats of `localToWorld`, both category
 sets, friction and restitution. All multi-byte values are fed little-endian, so the value does not
 depend on the host's byte order. Two descriptions with one checksum are, short of a hash collision,
-bit-identical in key order.
+bit-identical in key order. The encoding also hashes `StaticHeightField`; this importer never emits one.
+The height field is the last alternative, so the indices of the five shapes it does emit, and therefore
+every checksum it logged before, are unchanged.
+
+Until 2026-12-01 the hasher, its shape visitor and the checksum were in this file. They moved to og-simulation so that
+every engine computes the same checksum, and the move changed no hashed byte (§10).
 
 Friction and restitution are the component's simple physical material (the project default on
 ThirdPersonMap: 0.7 and 0.3). Per-face materials of triangle meshes are not carried; the descriptor
@@ -186,9 +205,11 @@ Category `LogOGStaticImport`, default verbosity Log. Each import logs:
 [StaticImport] <label> Unsupported: landscape=.. skinned=.. components not imported      (Warning, only when non-zero)
 ```
 
-The per-type names come from a compile-time table over the `StaticShape` alternatives, so a new
-alternative fails to compile until it has a name; the checksum's visitor fails the same way until
-it hashes the new shape. Verbose adds one line per emitted shape (key, type, actor and component,
+The per-type names come from a compile-time table over the `StaticShape` alternatives (`kShapeTypes`),
+so a new alternative fails to compile until it has a name and says whether this importer imports it;
+the checksum's visitor in `StaticWorldChecksum.h` fails the same way until it hashes the new shape. The report line prints only the
+imported types. `StaticHeightField` is named `heightfield` and marked not imported (a `static_assert` pins
+that), so the line keeps exactly the five counts it printed before height fields existed. Verbose adds one line per emitted shape (key, type, actor and component,
 category sets, position, material) and one per skipped component. The shape line's `at=(…)` is the
 og translation (it reports simulation state), printed with `%.3f` in metres: a millimetre, the one decimal
 of a centimetre the line printed before og-sim-metres-yup's unit flip.
@@ -215,9 +236,24 @@ checksums in a fresh standalone and a fresh dedicated server; the command reject
 name with its Error line. The imports ran at frame 0, right after the map loaded. No ensure, assert
 or fatal line in any log.
 
+**2026-12-01, the checksum's move to og-simulation (§8).** The same command, run on ThirdPersonMap in a standalone and
+in a dedicated server, logged `shapes=28 box=0 sphere=0 capsule=0 convex=27 trimesh=1 components=28` and
+`checksum=0x944b93fd7b147453`, `identical=yes`, with the importer as it was before the move and with the moved code
+alike: every `[StaticImport]` line was equal, timings aside. `0xc96a2ef6fa952d5f` above is no longer the map's value:
+the map now imports 28 components where it imported 7, and the flips to metres and to the Y-up frame changed every
+float (§5). A key fed one byte more (the conversion's terminating zero) logged `0xad63aa927284e552` instead, so the
+comparison sees the key conversion.
+
+**2026-12-03, the world anchor (og-brawler-bevy task 31, §7).** The same command, standalone and dedicated server, with no
+`[OGWorld]` value: `checksum=0x944b93fd7b147453`, `identical=yes`, as before the anchor. With `Anchor=64;0;64` the checksum
+moved (`0x120294fa180e10f5`), and a temporary probe hashing each shape alone and its rotation columns showed all 28 shapes
+(27 convex, 1 trimesh) unchanged in both, with every translation moved by −64 m in x and z. With `scaledPoint` anchored on
+purpose, the same probe saw all 28 shape hashes change at that anchor, and none at the zero anchor.
+
 ## 11. Limits and follow-ons
 
-* Landscape and skinned meshes are counted, not imported (follow-on 16 adds height fields).
+* Landscape and skinned meshes are counted, not imported. A landscape import would emit triangle
+  meshes (§3, the landscape row).
 * Movable components that do not simulate (kinematic geometry) are skipped; they are not statics.
 * Only actors loaded when the import runs are seen: a level that streams geometry in later needs
   the import to run after that streaming, or again.
@@ -225,6 +261,8 @@ or fatal line in any log.
   `-game` and `-server` processes, which carry no PIE prefix.
 * There is no low-level test of the importer: no low-level test target links this module, and every
   input is an engine object. Coverage is the runtime check of §10 and the compile-time checks of §9.
+  The checksum and the key hasher are og-simulation's, and their encoding is pinned there
+  (`StaticWorldChecksum-rationale.md` §5); the UTF-8 conversion in front of the hasher is covered by §10's runs only.
   The winding rule it applies (`ueFrame::reversesWinding`) is tested on its own by
   `Source/OGSimulationTests/UEFrameConversionTest.cpp` (`UEFrameConversion-rationale.md` §6).
 
