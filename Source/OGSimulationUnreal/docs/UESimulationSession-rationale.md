@@ -1775,8 +1775,9 @@ backend.
 composition's `IntegrationExec` and `SystemsExec`; then the `PhysicsEngineTraits` row. Firing order is template order, so
 the `SystemsExec` row fails when the composition's `SystemsExec` is not the executor over its own `Systems` list in that
 list's order (task 35's arm S2, a reordered executor, and its review's X1, a dropped system). A reorder of the list
-itself changes both sides and passes the row: the order is the game's choice, and the brawler's `firesBefore` assert
-is what rejects detection after routing (`BrawlerCompositionUImpl-rationale.md` §3, in OGBrawlerUnreal's docs).
+itself changes both sides and passes the row: the order is the game's choice, and og-simulation's assert of the order
+each of the brawler's detection systems declares is what rejects detection after routing (`BrawlerCompositionUImpl-rationale.md`
+§3, in OGBrawlerUnreal's docs; the brawler's own order assert until og-brawler-feature-separation task A10b).
 
 **`PhysicsBackend` (task 35).** The backend's type and members are renamed so that the name says it is the physics backend:
 the traits' `PhysicsBackend<SessionT>` and `PhysicsBackendWorlds` (were `Backend` and `BackendWorlds`), this class's alias
