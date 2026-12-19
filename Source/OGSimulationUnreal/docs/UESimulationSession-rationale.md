@@ -1753,13 +1753,14 @@ declares in its firing order, so this MPL header names no game type. F12 on `Sim
 
 **The list type is og-simulation's `SystemList` (task 36).** og-simulation's `SimulatableList` is the simulatable pack:
 the systems executor's primary template is left undefined so that the simulatables go through a `SimulatableList`, and
-`IsSimulatableList` gates each system's `RequiredSimulatables`. A list of systems spelled as a `SimulatableList` would
-model that concept and read as a list of simulatables. So the systems have their own marker, `SystemList`, declared in
-og-simulation's `SimulatableList.h` beside `SimulatableList` with its own `apply` specialization, which is what lets
-`apply_t` unpack it here; that header asserts `SystemList` does not model `IsSimulatableList`. A game declares its
-`Systems` as a `SystemList` (the brawler's, `BrawlerCompositionUImpl-rationale.md` §4, in OGBrawlerUnreal's docs). Task 35
-had each game declare its own minimal list and expanded any variadic class template through a partial specialization
-(lead ruling, 2026-10-24); task 36 replaced both (lead ruling, 2026-10-24).
+`IsSimulatableList` gates the list `SimulationObjectStorage::projectTo` takes, through which each declared hook's view is built
+(until og-brawler-feature-separation task P7, which retired that shape, it also gated each system's `RequiredSimulatables`). A
+list of systems spelled as a `SimulatableList` would model that concept and read as a list of simulatables. So the systems have
+their own marker, `SystemList`, declared in og-simulation's `SimulatableList.h` beside `SimulatableList` with its own `apply`
+specialization, which is what lets `apply_t` unpack it here; that header asserts `SystemList` does not model
+`IsSimulatableList`. A game declares its `Systems` as a `SystemList` (the brawler's, `BrawlerCompositionUImpl-rationale.md` §4,
+in OGBrawlerUnreal's docs). Task 35 had each game declare its own minimal list and expanded any variadic class template through
+a partial specialization (lead ruling, 2026-10-24); task 36 replaced both (lead ruling, 2026-10-24).
 
 **The engine contract.** `compositionContractsHold()` asserts `PhysicsEngineTraits<EngineTraits>` (og-simulation's
 `PhysicsEngineTraits.h`), so the requirement on `TraitsT::EngineTraits` is stated where the session reads the engine's
@@ -1775,8 +1776,9 @@ backend.
 composition's `IntegrationExec` and `SystemsExec`; then the `PhysicsEngineTraits` row. Firing order is template order, so
 the `SystemsExec` row fails when the composition's `SystemsExec` is not the executor over its own `Systems` list in that
 list's order (task 35's arm S2, a reordered executor, and its review's X1, a dropped system). A reorder of the list
-itself changes both sides and passes the row: the order is the game's choice, and the brawler's `firesBefore` assert
-is what rejects detection after routing (`BrawlerCompositionUImpl-rationale.md` §3, in OGBrawlerUnreal's docs).
+itself changes both sides and passes the row: the order is the game's choice, and og-simulation's assert of the order
+each of the brawler's detection systems declares is what rejects detection after routing (`BrawlerCompositionUImpl-rationale.md`
+§3, in OGBrawlerUnreal's docs; the brawler's own order assert until og-brawler-feature-separation task A10b).
 
 **`PhysicsBackend` (task 35).** The backend's type and members are renamed so that the name says it is the physics backend:
 the traits' `PhysicsBackend<SessionT>` and `PhysicsBackendWorlds` (were `Backend` and `BackendWorlds`), this class's alias

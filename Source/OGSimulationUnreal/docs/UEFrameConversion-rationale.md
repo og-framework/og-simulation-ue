@@ -1,4 +1,5 @@
 <!-- SPDX-License-Identifier: MPL-2.0 -->
+<!-- lint-external-ref: DAttackCircleUImplementation.cpp -- RETIRED by og-brawler-feature-separation task A1: the uncalled circle drawer the crossings table lists, deleted. It must NOT resolve -->
 # `UEFrameConversion` — rationale
 
 `UEFrameConversion.h` is the Unreal edge of og-simulation's frame: every value that crosses between Unreal
@@ -117,7 +118,7 @@ sets a valid one.
 | `UERenderTargetTable.cpp`, the root rotation | rotation | not anchored |
 | `DAttackCircularVisualizationUImpl.cpp`, 8 points (line ×2, arc centre, triangle vertices, point, sphere, box centre, mesh vertices) | point in the world | anchored, through the file's one `positionToUe` helper |
 | `DAttackCircularVisualizationUImpl.cpp`, thickness, radius, arc direction, box extents and rotation | length, direction, extent, rotation | not anchored |
-| `DAttackCircleUImplementation.cpp`, 3 `vectorToUe` | — | no caller; not converted |
+| `DAttackCircleUImplementation.cpp`, 3 `vectorToUe` | — | no caller; not converted; deleted since (og-brawler-feature-separation task A1) |
 | `UEWorldAnchorConfig.cpp`, the PlayerStarts for the range check | point in the world | unanchored `vectorToSimD` on purpose: `firstBeyond` applies the anchor |
 | `OGBrawlerInputCollectionComponent.cpp`, the aim offset and the camera forward | direction | not anchored |
 | `OGBrawlerUECharacter.cpp`, the ground's up and the aim | direction | not anchored |
